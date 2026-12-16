@@ -1,0 +1,9 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+
+# From a checkout as well as from an installed gem.
+lib = File.expand_path('../lib', __dir__)
+$LOAD_PATH.unshift(lib) if File.exist?(File.join(lib, 'fuck_data_brokers.rb'))
+require 'fuck_data_brokers'
+
+exit(FuckDataBrokers.main(ARGV) || 0)

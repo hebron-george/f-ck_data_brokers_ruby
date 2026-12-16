@@ -1,0 +1,125 @@
+# frozen_string_literal: true
+
+require_relative 'errors'
+require_relative 'laws'
+require_relative 'util'
+
+module FuckDataBrokers
+  # You: the details a letter carries, and free official steps for where you live.
+  module Person
+    # reply_only: `email` is a mailbox made only for these requests, so no broker can hold it. Letters then give
+    # brokers only the addresses in `email2` to find you by, and ask them not to add the new address to your records.
+    # alias_domain: your own catch-all domain; each broker is then written from an address of its own there.
+    def self.set_profile(state, name, email, city, region, country, place, email2 = '', reply_only = false, alias_domain = '')
+      name = name.is_a?(String) ? Util.squash(name) : ''
+      email, reply_only, alias_domain = email.to_s.strip, reply_only == true, alias_domain.to_s.strip.downcase.sub(/\A@+/, '')
+      others = email2.to_s.split(',').map(&:strip).reject(&:empty?) # brokers may hold several
+      email2 = others.join(', ')
+      checks = [[name.match?(/\p{L}/), 'Enter your full legal name as you use it.'],
+                [([email] + others).all? { |address| address.match?(/\A[^@\s]+@[^@\s]+\.[^@\s]+\z/) }, 'That does not look like an email address.'],
+                [others.none? { |address| address.downcase == email.downcase }, 'The other email has to be different from the first one.'],
+                [Laws::PLACES.key?(place), 'Where you live must be one of: ' + Laws::PLACES.keys.join(', ')],
+                [!email2.empty? || !reply_only, 'An address used only for privacy requests needs the address brokers know as the other email, so they can find you.'],
+                [alias_domain.empty? || alias_domain.match?(/\A([a-z0-9-]+\.)+[a-z]{2,}\z/), 'That does not look like a domain, such as optout.example.com.']]
+      problem = checks.find { |fine, _| !fine }
+      raise Errors::Oops, problem[1] if problem
+
+      profile = { 'name' => name, 'email' => email }
+      profile['email2'] = email2 unless email2.empty?
+      profile['alias_domain'] = alias_domain unless alias_domain.empty?
+      profile.merge!('city' => Util.squash(city), 'region' => Util.squash(region), 'country' => Util.squash(country), 'place' => place)
+      profile['reply_only'] = true if reply_only
+      state['profile'] = profile
+    end
+
+    def self.own_emails(profile)
+      ([profile['email'] || ''] + (profile['email2'] || '').to_s.split(',')).map(&:strip).reject(&:empty?)
+    end
+
+    LEGAL = %w[inc llc ltd pty limited co corp corporation lp llp plc gmbh bv sa and its the of subsidiaries affiliates formerly].freeze
+
+    # With your own catch-all domain, each broker gets an address of its own, such as spokeo@optout.example.com, named after it: mail
+    # sold on from it names the broker that sold it. It is reply-only: the letter still finds you by the addresses brokers know.
+    def self.for_broker(profile, broker)
+      return profile if Util.blank?(profile['alias_domain'])
+
+      words = broker['name'].to_s.downcase.delete('.').scan(/[a-z0-9]+/).reject { |word| LEGAL.include?(word) }
+      local = words.first(3).join('-')[0, 40].gsub(/\A-+|-+\z/, '')
+      local = 'broker' if local.empty?
+      profile.merge('email' => local + '@' + profile['alias_domain'], 'email2' => lookup_emails(profile).join(', '), 'reply_only' => true)
+    end
+
+    # The addresses a broker is given to find you by. A mailbox made only for these requests is never one of them:
+    # no broker can hold it, and listing it would hand them a new address tied to your name.
+    def self.lookup_emails(profile)
+      if profile['reply_only'] && Util.present?(profile['email2'])
+        own_emails({ 'email2' => profile['email2'] })
+      else
+        own_emails(profile)
+      end
+    end
+
+    def self.reply_only_note(profile)
+      return '' unless profile['reply_only']
+
+      'I am writing from ' + profile['email'] + ', an address I use only for privacy requests. It is not in your records; ' \
+        'please do not add it to them or link it to me, and use it only to reply to this request.'
+    end
+
+    DROP_TIP = ('You live in California, so use the state\'s own free service as well: DROP, at https://privacy.ca.gov/drop/ . One request there reaches every data broker ' \
+                'registered in California, and they have to check it again at least every 45 days. It asks for your name, date of birth and ZIP code. ' \
+                'This tool still covers brokers registered elsewhere, and it reads and answers what brokers write back.')
+
+
+    MORE = [[['california',], DROP_TIP],  # more than brokers: each step is free, and each line was read on the official page it links to
+            [['california',], 'Turn on Global Privacy Control in your browser; Brave, DuckDuckGo and Firefox have it built in. California says covered businesses must honour it as your request not to sell or share your data. https://oag.ca.gov/privacy/ccpa/gpc'],
+            [['new_jersey',], 'Turn on Global Privacy Control in your browser; Brave, DuckDuckGo and Firefox have it built in. Since 15 July 2025, a company that sells personal data or uses it for targeted advertising must let New Jersey consumers opt out through a user-selected universal opt-out mechanism (N.J.S.A. 56:8-166.11(b)(1), six months after the Act took effect on 15 January 2025). https://pub.njleg.gov/bills/2022/PL23/266_.HTM'],
+            [['minnesota',], 'Turn on Global Privacy Control in your browser; Brave, DuckDuckGo and Firefox have it built in. Since 31 July 2025, a controller must let Minnesota consumers opt out of targeted advertising and the sale of their personal data through an opt-out preference signal (Minnesota Statutes, section 325M.14, subdivision 3). https://www.revisor.mn.gov/statutes/cite/325M.14'],
+            [['new_hampshire',], 'Turn on Global Privacy Control in your browser; Brave, DuckDuckGo and Firefox have it built in. Since 1 January 2025, a controller must let New Hampshire consumers opt out of targeted advertising and the sale of their personal data through an opt-out preference signal (RSA 507-H:6, V(a)(1)(B)). https://gc.nh.gov/rsa/html/LII/507-H/507-H-6.htm'],
+            [['oregon',], 'Turn on Global Privacy Control in your browser; Brave, DuckDuckGo and Firefox have it built in. Since 1 January 2026, a controller must let Oregon consumers send a signal that they opt out of the sale of their personal data or targeted advertising (ORS 646A.578(5)(c); Oregon Laws 2023, chapter 369, section 15(2)). https://www.oregonlegislature.gov/bills_laws/ors/ors646A.html'],
+            [['delaware',], 'Turn on Global Privacy Control in your browser; Brave, DuckDuckGo and Firefox have it built in. Since 1 January 2026, a controller must let Delaware consumers opt out of targeted advertising and the sale of their personal data through an opt-out preference signal (6 Del. C. section 12D-106(e)(1)). https://delcode.delaware.gov/title6/c012d/index.html'],
+            [['montana',], 'Turn on Global Privacy Control in your browser; Brave, DuckDuckGo and Firefox have it built in. Since 1 January 2025, a controller must let Montana consumers opt out of targeted advertising and the sale of their personal data through an opt-out preference signal (MCA 30-14-2809(3)(b)). https://mca.legmt.gov/bills/mca/title_0300/chapter_0140/part_0280/section_0090/0300-0140-0280-0090.html'],
+            [['colorado',], 'Turn on Global Privacy Control in your browser; Brave, DuckDuckGo and Firefox have it built in. Since 1 July 2024, a controller that sells personal data or uses it for targeted advertising must let Colorado consumers opt out through a user-selected universal opt-out mechanism (C.R.S. 6-1-1306(1)(a)(IV)(B)). https://leg.colorado.gov/sites/default/files/images/olls/crs2024-title-06.pdf'],
+            [['connecticut',], 'Turn on Global Privacy Control in your browser; Brave, DuckDuckGo and Firefox have it built in. Since 1 January 2025, a controller must let Connecticut consumers opt out of targeted advertising and the sale of their personal data through an opt-out preference signal (Conn. Gen. Stat. section 42-520, as amended by Public Act 25-113). https://www.cga.ct.gov/2026/sup/chap_743jj.htm'],
+            [Laws::US_PLACES, 'Look up a broker by name or record number in Vermont\'s public registry. Check its listed opt-out methods before sending a request. https://bizfilings.vermont.gov/databrokersearch/Search'],
+            [Laws::US_PLACES, 'Stop sales calls: the National Do Not Call Registry is free and never expires. Register online, or by phone from the number you want listed. It does not stop scammers. https://consumer.ftc.gov/articles/national-do-not-call-registry-faqs'],
+            [Laws::US_PLACES, 'Freeze your credit: free at Equifax, Experian and TransUnion, each one separately. Nobody can open a new credit account in your name until you lift it. https://consumer.ftc.gov/articles/credit-freezes-and-fraud-alerts'],
+            [Laws::US_PLACES, 'Identity stolen? Report it to the FTC and get a free recovery plan with the letters already filled in. https://consumer.ftc.gov/articles/what-know-about-identity-theft'],
+            [['quebec', 'canada_other'], 'Stop sales calls: the National Do Not Call List is free and your number stays on it permanently. Telemarketers get 31 days to comply; charities, political parties and pollsters are exempt. https://lnnte-dncl.gc.ca/en'],
+            [['quebec', 'canada_other'], 'See what the credit bureaus hold on you: the report is free from both Equifax and TransUnion. https://www.canada.ca/en/financial-consumer-agency/services/credit-reports-score/order-credit-report.html'],
+            [['uk',], 'Stop sales calls: register your landline or mobile with the Telephone Preference Service, free of charge. https://ico.org.uk/for-the-public/nuisance-calls/'],
+            [['uk',], 'Stop addressed marketing mail: the Mailing Preference Service is free and takes up to three months to work fully. It does not cover mail to "The Occupier". https://www.mpsonline.org.uk/'],
+            [['australia',], 'Stop telemarketing calls: register your personal phone, mobile or fax number on the Do Not Call Register. It is free, and telemarketers have 30 days to stop. Registered charities may still call, and it does not stop scams or SMS marketing. https://www.donotcall.gov.au/consumers/faqs-for-consumers/'],
+            [['australia',], 'See what the credit reporting bodies hold on you: each must give you your credit report free once every 3 months. https://www.oaic.gov.au/privacy/your-privacy-rights/credit-reporting/access-your-credit-report'],
+            [['australia',], 'Victim of fraud, or likely to be? Ask a credit reporting body to ban your credit report. The ban lasts 21 days and can be extended. https://www.oaic.gov.au/privacy/your-privacy-rights/credit-reporting/fraud-and-your-credit-report'],
+            [['australia',], 'Identity stolen? IDCARE, the national identity and cyber support service, helps individuals free of charge. https://www.idcare.org/'],
+            [['new_zealand',], 'Stop marketing calls and addressed marketing mail: the Marketing Association\'s Do Not Call and Do Not Mail lists are free for consumers. Not every company subscribes, they do not stop calls from overseas or mail from organisations you already deal with, and each person in a household registers separately. Credit providers that have a credit reporter pre-screen their marketing lists must leave out the names on the Do Not Mail list (Credit Reporting Privacy Code 2020, Schedule 10). https://marketing.org.nz/do-not-call-do-not-mail'],
+            [['new_zealand',], 'See what the credit reporters hold on you: Centrix, Equifax and Experian (formerly illion) must each answer within 10 working days, and the report is free unless you ask for it within 3 working days, which may cost up to $10 (Credit Reporting Privacy Code 2020, rule 6 and clause 6). Links to all three: https://www.privacy.org.nz/privacy-principles/codes-of-practice/credit-reporting-privacy-code-2020/'],
+            [['new_zealand',], 'Victim of fraud, or likely to be? Ask each credit reporter to suppress your credit report, free of charge. It lasts 10 working days at first, and you can ask for it to be extended for at least 12 months or indefinitely (Credit Reporting Privacy Code 2020, Schedule 8). https://www.privacy.org.nz/privacy-principles/codes-of-practice/credit-reporting-privacy-code-2020/credit-reporting-privacy-code-2020-in-force-1-may-2026/'],
+            [['new_zealand',], 'Identity stolen, or scammed? IDCARE, the identity and cyber support service, takes calls from New Zealand on 0800 121 068. https://www.idcare.org/'],
+            [['new_zealand',], 'Got a phishing email or text, or another online scam? Report it to the National Cyber Security Centre, online or by phone. https://www.ncsc.govt.nz/report/'],
+            [['south_korea',], 'For a dispute over your personal information, you can apply to the Personal Information Dispute Mediation Committee online or in writing. The PIPC explains the process at https://pipc.go.kr/eng/user/lgp/ntp/dpm/introduction.do'],
+            [['singapore',], 'Choose which telemarketing calls, texts and faxes to block for your Singapore number on the Do Not Call Registry. You can register for each separately at https://www.dnc.gov.sg/consumer/register'],
+            [['hong_kong',], 'Hong Kong has separate do-not-call registers for commercial faxes, short messages and pre-recorded telephone messages. See https://www.ofca.gov.hk/en/consumer_focus/guide/others/uemo/dnc_public/public_info_dnc/index.html'],
+            [['taiwan',], 'You can check your personal credit score in Chinese through the Joint Credit Information Center. The first score-only inquiry each calendar year is free. See https://www.jcic.org.tw/main_en/docDetail.aspx?docid=142&pid=393&uid=398'],
+            [['india',], 'Choose which sales calls and messages can reach you: register your preference with TRAI\'s Customer Preference Registration Facility by SMS or a call to 1909, or through an app TRAI has approved. You can pick categories, times of day and days of the week. https://trai.gov.in/preference-registration'],
+            [['india',], 'See what the credit bureaus hold on you: under the Reserve Bank of India\'s directions, each of the four credit information companies (CRIF, Equifax, Experian and TransUnion CIBIL) must give you one free full credit report, with your credit score, once a year (January to December), and show the link for it on its home page: https://rbi.org.in/Scripts/BS_ViewMasDirections.aspx?id=12926'],
+            [['turkey',], 'Planning to take a refusal to the Board? Under the Communiqué on applications to the data controller (Article 5), an email counts only if it comes from an address you gave the company before and it holds on file; otherwise send the request in writing, by registered email (KEP), or with a secure electronic or mobile signature. Article 5(2) also asks for your T.C. identity number (or, for a foreigner, nationality and passport number) and an address for notices, which this tool\'s letters leave out. https://www.resmigazete.gov.tr/eskiler/2018/03/20180310-6.htm'],
+            [['eu',], 'Any organisation, not only a broker, has one month to answer a deletion request (two more for a complex one) and cannot charge for an ordinary one. No answer? Complain to your data protection authority: https://www.edpb.europa.eu/about-edpb/about-edpb/members_en']]
+
+
+    def self.more(state)
+      MORE.select { |places, _| places.include?(need_profile(state)['place']) }.map(&:last)
+    end
+
+    def self.need_profile(state)
+      raise Errors::Oops, 'Tell me who you are first: run "setup".' if Util.blank?(state['profile'])
+
+      state['profile']
+    end
+
+    def self.law_of(state)
+      Laws.applicable(Laws::PLACES[need_profile(state)['place']][1])
+    end
+  end
+end
