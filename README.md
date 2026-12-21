@@ -1,6 +1,6 @@
 # f*ck_data_brokers.rb
 
-> A Ruby translation of [gary23w/f-ck_data_brokers](https://github.com/gary23w/f-ck_data_brokers), the original Python tool.
+> A Ruby translation of [f*ck data brokers](https://databrokers.dev/) ([Python source](https://github.com/gary23w/f-ck_data_brokers)), the original tool.
 
 [![Stars](https://img.shields.io/github/stars/gary23w/f-ck_data_brokers?style=flat)](https://github.com/gary23w/f-ck_data_brokers/stargazers)
 [![Forks](https://img.shields.io/github/forks/gary23w/f-ck_data_brokers?style=flat)](https://github.com/gary23w/f-ck_data_brokers/forks)

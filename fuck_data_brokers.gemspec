@@ -10,9 +10,9 @@ Gem::Specification.new do |spec|
   spec.description = 'Writes legal deletion and opt-out letters to registered data brokers, sends them from your own mailbox, ' \
                      'reads their replies, answers their excuses and chases the ones that go quiet. Includes an MCP server.'
   spec.license = 'MIT'
-  spec.homepage = 'https://github.com/gary23w/f-ck_data_brokers'
+  spec.homepage = 'https://databrokers.dev/'
   spec.required_ruby_version = '>= 3.2'
-  spec.metadata = { 'source_code_uri' => spec.homepage, 'rubygems_mfa_required' => 'true' }
+  spec.metadata = { 'source_code_uri' => 'https://github.com/hebron-george/f-ck_data_brokers_ruby', 'rubygems_mfa_required' => 'true' }
 
   spec.files = Dir['lib/**/*.rb', 'lib/fuck_data_brokers/data/*.json', 'exe/*', 'LICENSE', 'README.md', 'policy.md', 'SECURITY.md']
   spec.bindir = 'exe'
